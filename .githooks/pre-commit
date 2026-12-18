@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+shopt -s nocasematch
+list=$(mktemp)
+trap 'rm -f "$list"' EXIT
+if [[ ${1:-} == --all ]]; then git ls-files -z > "$list"; else git diff --cached --name-only -z --diff-filter=ACMRT > "$list"; fi
+while IFS= read -r -d '' file; do
+  if [[ $file =~ (^|/)(\.claude|\.superpowers|superpowers|knowledge-base|astitva-internal|docs/teams)(/|$)|(^|/)(CLAUDE\.md|HANDOFF\.md|\.env(\..*)?|id_rsa|id_ed25519)$|\.(pem|p12|key|docx)$ ]]; then
+    echo 'Restricted path in index. Remove it before committing.' >&2
+    exit 1
+  fi
+done < "$list"

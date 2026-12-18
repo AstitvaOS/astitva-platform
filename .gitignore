@@ -1,0 +1,15 @@
+/target/
+**/target/
+.env
+.env.*
+*.pem
+*.key
+*.p12
+.claude/
+CLAUDE.md
+.superpowers/
+/docs/superpowers/
+/docs/teams/
+/docs/knowledge-base/
+HANDOFF.md
+*.docx
