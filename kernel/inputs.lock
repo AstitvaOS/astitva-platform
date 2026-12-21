@@ -1,0 +1,128 @@
+{
+  "sources": [
+    {
+      "name": "linux",
+      "version": "6.18.70",
+      "url": "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.70.tar.xz",
+      "sha256": "92226180b2aebb92a50e71842f84d94d032ac5bbca38adbb9fd975ddeba4c31c",
+      "signer_fingerprint": "647F28654894E3BD457199BE38DBBDC86092693E"
+    }
+  ],
+  "tools": [
+    {
+      "name": "gcc",
+      "version": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
+      "sha256": "d32b775cee11c3940d0ae8ca0cac87a0ff7d0506792b036100172134e8c0337c"
+    },
+    {
+      "name": "ld",
+      "version": "GNU ld (GNU Binutils for Ubuntu) 2.42",
+      "sha256": "41e1b3cc98a1248d89ed85d25eb2b89cc198e6b84827d4ca0d11c08c57a90426"
+    },
+    {
+      "name": "as",
+      "version": "GNU assembler (GNU Binutils for Ubuntu) 2.42",
+      "sha256": "63b1b31a8ea86adbbbe209d1de827379be1b2706f32b4b0c23b738b4a531f983"
+    },
+    {
+      "name": "ar",
+      "version": "GNU ar (GNU Binutils for Ubuntu) 2.42",
+      "sha256": "755d43ba6e4e024cfb86148704ab2471c9d013bc467a19935a8f54778601783a"
+    },
+    {
+      "name": "nm",
+      "version": "GNU nm (GNU Binutils for Ubuntu) 2.42",
+      "sha256": "ea5fc06fbd570afad1aed34eabd3b0013c2e17d63886037e5b164bb1e60105dc"
+    },
+    {
+      "name": "objcopy",
+      "version": "GNU objcopy (GNU Binutils for Ubuntu) 2.42",
+      "sha256": "917f6a61a550e1d7743956b8096295595a3f5ed42f75b490171d2308b50dbebb"
+    },
+    {
+      "name": "objdump",
+      "version": "GNU objdump (GNU Binutils for Ubuntu) 2.42",
+      "sha256": "667a7e87b556cd4e1cff3a1cc96f5ded6c5ca83206bbf6c96132d5d49bf48223"
+    },
+    {
+      "name": "strip",
+      "version": "GNU strip (GNU Binutils for Ubuntu) 2.42",
+      "sha256": "2612b720f8bb91df6e46cad6e98aa48365d8f2c301b760426f08e69d2fb50976"
+    },
+    {
+      "name": "make",
+      "version": "GNU Make 4.3",
+      "sha256": "d78b8f1d099fbcfb6f2f49ab87223b9b68fb3956642f92d6ec6de812e8afa965"
+    },
+    {
+      "name": "flex",
+      "version": "flex 2.6.4",
+      "sha256": "6b70611fd650c8216b5c8c1a54a69ed470cd82c63ec0dc095dd4d9782bc3efbb"
+    },
+    {
+      "name": "bison",
+      "version": "bison (GNU Bison) 3.8.2",
+      "sha256": "b67826f519b3bc9c6cc4fb50d03bf6c362ba3f202b32a553c7256a801f4c985e"
+    },
+    {
+      "name": "bc",
+      "version": "bc 1.07.1",
+      "sha256": "d055e35065d469bdf17910df03250573b84497e03f8658e3828fd07b9607e313"
+    },
+    {
+      "name": "perl",
+      "version": "This is perl 5, version 38, subversion 2 (v5.38.2) built for x86_64-linux-gnu-thread-multi",
+      "sha256": "66a075b684cc20c6b8ce3daf539390bd1b8e15000dcf2ad575c4df762e344bc3"
+    },
+    {
+      "name": "python3",
+      "version": "Python 3.12.3",
+      "sha256": "665275d9e92ca17f6d04903b20c235ff1071d121c0a920ce1e08b6f234c7091a"
+    },
+    {
+      "name": "openssl",
+      "version": "OpenSSL 3.0.13 30 Jan 2024 (Library: OpenSSL 3.0.13 30 Jan 2024)",
+      "sha256": "5b85653f2ecdbec051d060903dc86557311f6ebe3f4c33afe57fbeef02f97bce"
+    },
+    {
+      "name": "pkg-config",
+      "version": "1.8.1",
+      "sha256": "7e8152db1b0c7e49d47b4b82a70dc9997b557951c5d4d938b0e7f208ce9eb10b"
+    },
+    {
+      "name": "xz",
+      "version": "xz (XZ Utils) 5.4.5",
+      "sha256": "9e38d1c49a0817d6c73e49b912a99baf88b8880da472289b43d3e2adfb2b522e"
+    },
+    {
+      "name": "gpgv",
+      "version": "gpgv (GnuPG) 2.4.4",
+      "sha256": "f14d026b9eae172c432e015bce227483293b4966f2f3fdcfa582f71d3dbb2ae8"
+    },
+    {
+      "name": "sha256sum",
+      "version": "sha256sum (GNU coreutils) 9.4",
+      "sha256": "4d2db56c867e5324e0084c9e897f6360d37517de77ac96f2bd31494223d69a60"
+    },
+    {
+      "name": "tar",
+      "version": "tar (GNU tar) 1.35",
+      "sha256": "c5040264a2663f3e0fe0963c4518d54e6292f1a84a7279144ac00ed1079d9df5"
+    },
+    {
+      "name": "gzip",
+      "version": "gzip 1.12",
+      "sha256": "afea077ce127d4fa9ad410d3066ba2b54dea19c0b44f04adf56c72d5f7b7a9bb"
+    }
+  ],
+  "packages": {
+    "binutils": "2.42-4ubuntu2.12",
+    "bison": "2:3.8.2+dfsg-1ubuntu0.24.04.1",
+    "flex": "2.6.4-8.2build1",
+    "gcc-13": "13.3.0-6ubuntu2~24.04.2",
+    "libelf-dev:amd64": "0.190-1.1ubuntu0.2",
+    "libssl-dev:amd64": "3.0.13-0ubuntu3.18",
+    "make": "4.3-4.1build2",
+    "pkgconf:amd64": "1.8.1-2build1"
+  }
+}
