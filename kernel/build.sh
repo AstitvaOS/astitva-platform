@@ -2,8 +2,8 @@
 set -euo pipefail
 umask 077
 export PATH=/usr/bin:/bin LC_ALL=C TZ=UTC
-[[ $# == 3 && $1 == /* && $2 == /* && $3 == baseline && $EUID != 0 ]] || {
-    echo 'Usage (unprivileged): bash kernel/build.sh /inputs /new-output baseline' >&2
+[[ $# == 3 && $1 == /* && $2 == /* && ( $3 == baseline || $3 == boot ) && $EUID != 0 ]] || {
+    echo 'Usage (unprivileged): bash kernel/build.sh /inputs /new-output baseline|boot' >&2
     exit 2
 }
 inputs=$(realpath -e "$1")
@@ -51,7 +51,27 @@ kmake() {
 echo "Building $dest; log: $dest/build.log"
 trap 'tail -30 "$dest/build.log" >&2' ERR
 kmake x86_64_defconfig > "$dest/build.log" 2>&1
+if [[ $3 == boot ]]; then
+    fragments=("$kernel/fragments/common.config" "$kernel/fragments/x86_64.config")
+    (cd "$obj" && env -i PATH="$PATH" LC_ALL=C sh "$src/scripts/kconfig/merge_config.sh" \
+        -m -O "$obj" "$obj/.config" "${fragments[@]}") >> "$dest/build.log" 2>&1
+    kmake olddefconfig >> "$dest/build.log" 2>&1
+    check_config() {
+        python3 -I "$kernel/tests/config.py" "$obj/.config"
+        for fragment in "${fragments[@]}"; do
+            while IFS= read -r setting || [[ -n $setting ]]; do
+                case $setting in CONFIG_*=*|'# CONFIG_'*' is not set') ;; *) continue ;; esac
+                grep -Fxq -- "$setting" "$obj/.config" || {
+                    echo "Unresolved setting: $setting" >&2
+                    return 1
+                }
+            done < "$fragment"
+        done
+    }
+    check_config
+fi
 kmake -j2 bzImage >> "$dest/build.log" 2>&1
+if [[ $3 == boot ]]; then check_config; fi
 kmake -s kernelrelease > "$dest/kernel.release" 2>> "$dest/build.log"
 cp "$obj/arch/x86/boot/bzImage" "$dest/bzImage"
 cp "$obj/.config" "$dest/config"
