@@ -1,18 +1,28 @@
-"""Classify the negative control separately from any successful userspace boot."""
+"""Validate a matched pair of USB images and replay one case at a time."""
 import re
 
 
 def classify(case: str, serial: bytes, selected: bool, alive: bool) -> str:
-    if case != 'missing':
+    if case not in ('missing', 'present'):
         raise ValueError('unsupported boot case')
     lines = serial.replace(b'\r\n', b'\n').splitlines()
-    if b'ASTITVA_INIT' in lines:
+    positive = case == 'present'
+    if (positive and not alive) or (not positive and (b'ASTITVA_INIT' in lines or b'ASTITVA_ALIVE' in lines)):
         return 'FAIL'
     if not selected or not lines:
         return 'UNVERIFIED'
+    markers = []
     started = False
     unpacked = missing = expected = False
     for line in lines:
+        if positive and line in (b'ASTITVA_INIT', b'ASTITVA_ALIVE'):
+            if not started:
+                return 'FAIL'
+            markers.append(line)
+            if markers != [b'ASTITVA_INIT', b'ASTITVA_ALIVE'][:len(markers)]:
+                return 'FAIL'
+        if positive and (b'Kernel panic - not syncing:' in line or b'rdinit=/init failed:' in line):
+            return 'FAIL'
         # OVMF can hand off COM1 without a newline after clearing the menu.
         if not started:
             line = re.sub(rb'^.*\x1b\[2J\x1b\[0?1;0?1H(?=\[\s*0\.0+\] Linux version )', b'', line)
@@ -37,10 +47,38 @@ def classify(case: str, serial: bytes, selected: bool, alive: bool) -> str:
             if not missing:
                 return 'UNVERIFIED'
             expected = True
+    if positive:
+        return 'PASS' if len(markers) == 2 else 'UNVERIFIED'
     return 'PASS' if expected else 'UNVERIFIED'
 
 
-def replay(image, run, cache):
+def pair_matches(negative, positive):
+    return ('init' not in negative and 'init' in positive and
+            negative == {k: v for k, v in positive.items() if k != 'init'})
+
+
+def entries(data):
+    # Compare newc payloads, mode, ownership and device numbers, not inode IDs or padding.
+    pos = 0
+    result = {}
+    while data[pos:pos + 6] == b'070701':
+        fields = [int(data[pos+i:pos+i+8], 16) for i in range(6, 110, 8)]
+        pos += 110
+        name = data[pos:pos+fields[11]-1].decode().removeprefix('./')
+        begin = (pos + fields[11] + 3) & ~3
+        end = begin + fields[6]
+        pos = (end + 3) & ~3
+        if end > len(data) or name in result:
+            raise ValueError('Invalid or duplicate archive entry')
+        if name == 'TRAILER!!!':
+            if any(data[pos:]):
+                raise ValueError('Unexpected second archive')
+            return result
+        result[name] = (fields[1:4], fields[9:11], data[begin:end])
+    raise ValueError('Invalid newc input')
+
+
+def replay(image, run, cache, case, control=None):
     import hashlib
     import json
     import os
@@ -59,9 +97,30 @@ def replay(image, run, cache):
     lock = json.loads((Path(__file__).resolve().parents[1] / 'inputs.lock').read_text())
     manifest = json.loads((image / 'manifest.json').read_text())
     disk = image / 'usb.img'
-    if (manifest['case'] != 'missing' or manifest['inputs'] != lock or
+    if (manifest['case'] != case or manifest['inputs'] != lock or
             manifest['kernel_release'] != '6.18.70' or digest(disk) != manifest['image_sha256']):
         raise ValueError('Stale or incompatible image')
+    if case == 'present':
+        if control is None:
+            raise ValueError('Provide the matching negative image directory')
+        other = json.loads((control / 'manifest.json').read_text())
+        if other['case'] != 'missing' or digest(control / 'usb.img') != other['image_sha256']:
+            raise ValueError('Invalid negative control')
+        for key in ('inputs', 'kernel_release', 'config_sha256', 'loader_sha256', 'stub_sha256', 'cmdline'):
+            if other[key] != manifest[key]:
+                raise ValueError('Pair mismatch: ' + key)
+        for directory, meta in ((control, other), (image, manifest)):
+            if (digest(directory / 'initramfs.cpio') != meta['initramfs_sha256'] or
+                    digest(directory / 'astitva-x64-a.efi') != meta['uki_sha256']):
+                raise ValueError('Stale UKI or initramfs')
+        if digest(control / 'os-release') != digest(image / 'os-release'):
+            raise ValueError('OS identity mismatch')
+        negative = entries((control / 'initramfs.cpio').read_bytes())
+        positive = entries((image / 'initramfs.cpio').read_bytes())
+        if not pair_matches(negative, positive) or positive['init'][0] != [0o100755, 0, 0]:
+            raise ValueError('Archives must differ only by root-owned executable /init')
+        if positive['init'][2] != (image / 'init').read_bytes():
+            raise ValueError('Wrong /init payload')
     qemu = Path('/usr/bin/qemu-system-x86_64')
     if digest(qemu) != next(t['sha256'] for t in lock['tools'] if t['name'] == qemu.name):
         raise ValueError('QEMU drift')
@@ -86,7 +145,7 @@ def replay(image, run, cache):
     (run / 'argv.json').write_text(json.dumps(args, indent=2))
     serial = run / 'serial.log'
     selected = False
-    result = dict(case='missing', image_sha256=manifest['image_sha256'],
+    result = dict(case=case, image_sha256=manifest['image_sha256'],
                   kernel_release=manifest['kernel_release'], status='UNVERIFIED',
                   reason='Menu not confirmed', marker_count=0,
                   evidence=['argv.json', 'qemu.log', 'serial.log', 'menu.ppm'])
@@ -101,10 +160,13 @@ def replay(image, run, cache):
             sock.settimeout(5)
             sock.connect(str(run / 'qmp.sock'))
             with sock.makefile('rb') as stream:
+                events = []
                 def qmp(op, **kwargs):
                     sock.sendall(json.dumps({'execute': op, 'arguments': kwargs}).encode() + b'\n')
                     while True:
                         msg = json.loads(stream.readline())
+                        if 'event' in msg:
+                            events.append(msg['event'])
                         if 'error' in msg:
                             raise ValueError(msg['error'])
                         if 'return' in msg:
@@ -123,17 +185,35 @@ def replay(image, run, cache):
                         selected = True
                         break
                 if selected:
+                    qmp('query-status')
+                    events.clear()
                     qmp('send-key', keys=[{'type': 'qcode', 'data': 'ret'}])
-                    deadline = time.monotonic() + 120
-                    while vm.poll() is None and time.monotonic() < deadline:
-                        if b'Kernel panic - not syncing:' in serial.read_bytes():
+                    start = time.monotonic()
+                    timeline = {}
+                    alive = False
+                    while vm.poll() is None and time.monotonic() - start < 120:
+                        data = serial.read_bytes()
+                        elapsed = time.monotonic() - start
+                        for token in ('ASTITVA_INIT', 'ASTITVA_ALIVE'):
+                            if token.encode() in data.splitlines():
+                                timeline.setdefault(token, elapsed)
+                        if b'Kernel panic - not syncing:' in data:
                             time.sleep(1)
                             break
-                        time.sleep(.25)
+                        if case == 'present' and elapsed - timeline.get('ASTITVA_INIT', elapsed) >= 10:
+                            state = qmp('query-status')
+                            timeline['observed_until'] = time.monotonic() - start
+                            alive = state['running'] and vm.poll() is None
+                            break
+                        time.sleep(.1)
                     data = serial.read_bytes()
-                    status = classify('missing', data, True, vm.poll() is None)
+                    status = classify(case, data, True, alive)
+                    if 'RESET' in events or 'SHUTDOWN' in events:
+                        status = 'FAIL'
+                    success = 'Expected missing-init panic' if case == 'missing' else 'PID 1 markers and 10s QMP liveness'
                     result.update(status=status, marker_count=data.splitlines().count(b'ASTITVA_INIT'),
-                                  reason={'PASS':'Expected missing-init panic', 'FAIL':'Unexpected serial evidence',
+                                  elapsed_seconds=timeline, qmp_events=events, running=alive,
+                                  reason={'PASS':success, 'FAIL':'Unexpected serial or VM state',
                                           'UNVERIFIED':'Insufficient kernel evidence'}[status])
         except (OSError, ValueError) as exc:
             result['reason'] = str(exc)
@@ -154,11 +234,12 @@ if __name__ == '__main__':
     import os
     import sys
     from pathlib import Path
-    if len(sys.argv) != 4 or sys.argv[3] != 'missing' or not os.getenv('INPUTS'):
+    if len(sys.argv) not in (4, 5) or sys.argv[3] not in ('missing', 'present') or not os.getenv('INPUTS'):
         sys.exit(2)
     try:
         sys.exit(replay(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).absolute(),
-                        Path(os.environ['INPUTS']).resolve()))
+                        Path(os.environ['INPUTS']).resolve(), sys.argv[3],
+                        Path(sys.argv[4]).resolve() if len(sys.argv) == 5 else None))
     except (OSError, KeyError, ValueError) as exc:
         print('BLOCKED:', exc, file=sys.stderr)
         sys.exit(2)
