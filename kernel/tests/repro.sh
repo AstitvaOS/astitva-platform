@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 export PATH=/usr/bin:/bin LC_ALL=C TZ=UTC
-[[ $# == 3 && $1 == /* && $2 == /* && $3 == baseline && $EUID != 0 ]] || exit 2
+[[ $# == 3 && $1 == /* && $2 == /* && ( $3 == baseline || $3 == boot ) && $EUID != 0 ]] || exit 2
 inputs=$(realpath -e "$1")
 out=$(realpath -m "$2")
 profile=$3

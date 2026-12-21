@@ -1,4 +1,4 @@
-# Reproducible x86-64 Linux baseline
+# Reproducible x86-64 Linux builds
 
 Build upstream Linux 6.18.70 `x86_64_defconfig` as an unprivileged user on Ubuntu 24.04 amd64. This creates a test kernel only. It does not install or boot anything. No root privileges, network access during compilation, or hardware devices are required.
 
@@ -28,3 +28,15 @@ For one fresh build without a reproducibility claim:
 ```bash
 bash kernel/build.sh "$INPUTS" /absolute/path/to/new-single-build baseline
 ```
+
+## Boot profile
+
+`baseline` keeps the upstream configuration. `boot` starts with that same configuration and merges `fragments/common.config` followed by `fragments/x86_64.config` using Linux's `merge_config.sh` and `olddefconfig`. The resolved configuration is checked before and after compilation. Required drivers must be built in, not modules. The kernel uses an external initramfs and does not force its own command line.
+
+```bash
+python3 -I kernel/tests/config.py --self-test
+bash kernel/tests/repro.sh "$INPUTS" /absolute/path/to/new-boot-output boot
+python3 -I kernel/tests/config.py /absolute/path/to/new-boot-output/a/config
+```
+
+The checks cover EFI stub support, serial console, USB storage including UAS, GPT, FAT/exFAT, input and early userspace prerequisites. They do not prove firmware boot, storage mounting or hardware compatibility. No bootloader or `/init` is included here.
