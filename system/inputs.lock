@@ -75,9 +75,9 @@
     }
   ],
   "kernel": {
-    "bzImage": "aa088c5df746644d31b35c5da598c55923c4c59eede56eec096c4777a9fc674b",
-    "config": "763e959363fe34fce17ef3849642ef352d078b7b37c024beb3febe1976449c5f",
-    "kernel.release": "d5e05694fdca4d7ec70eff42f5c627802e796795d84bd5f4df107375725c86c7"
+    "bzImage": "f09cb899d31afed6abf51fe6e45743013ff460ff5213725171565bfe28fb334b",
+    "config": "f939299a785646a6404d6589c3140470b0b3893bf8fa0330f3b8db9aea3ed754",
+    "kernel.release": "08665ddbbaa58f67b97124555d591dc28731acdc6b7e9a0f204a6939f8d3da8d"
   },
   "rust": {
     "version": "1.100.1",
