@@ -1,4 +1,6 @@
 import runpy
+import struct
+import zlib
 from pathlib import Path
 
 classify = runpy.run_path(str(Path(__file__).resolve().with_name('boot.py')))['classify']
@@ -68,3 +70,37 @@ assert classify('present', boot['console_lines']('present', logged), True, True)
 died = start + b'[    1.5] Kernel panic - not syncing: Attempted to kill init! exitcode=0x0000000b\r\n'
 assert classify('noserial', boot['console_lines']('noserial', died), True, True) == 'FAIL'
 print('PASS: 3 missing serial port controls')
+
+def picture(pixels):
+    return b'P6\n1280 800\n255\n' + boot['LIME'] * pixels + bytes((1280 * 800 - pixels) * 3)
+
+
+assert boot['screen_has_brand'](picture(5000))
+assert not boot['screen_has_brand'](picture(100))
+assert not boot['screen_has_brand'](frame(60000))  # Kernel messages instead of the boot screen.
+assert classify('splash', boot['console_lines']('splash', logged), True, True) == 'PASS'
+assert classify('splash', boot['console_lines']('splash', died), True, True) == 'FAIL'
+print('PASS: 5 boot screen controls')
+
+decode = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'init/png.py'))['decode']
+
+
+def png(kind, body, color=6):
+    def chunk(name, data):
+        return struct.pack('>I', len(data)) + name + data + bytes(4)
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 2, 2, 8, color, 0, 0, 0)) +
+            chunk(b'IDAT', zlib.compress(b'\0' + bytes(range(8)) + bytes([kind]) + body)))
+
+
+ones, top = b'\1' * 8, bytes(range(8))
+left = [1, 1, 1, 1, 2, 2, 2, 2]
+want = {0: list(ones), 1: left, 2: [n + 1 for n in top], 3: [1, 1, 2, 2, 3, 4, 5, 5], 4: [1, 2, 3, 4, 5, 6, 7, 8]}
+for kind, row in want.items():
+    assert decode(png(kind, ones)) == top + bytes(row), kind
+for bad in (b'', png(5, ones), png(0, ones[1:]), png(0, ones, color=3)):
+    try:
+        decode(bad)
+    except ValueError:
+        continue
+    raise AssertionError('Accepted a bad PNG')
+print('PASS: 9 PNG decoder controls')

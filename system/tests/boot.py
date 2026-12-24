@@ -1,9 +1,11 @@
 """Validate a matched pair of USB images and replay one case at a time."""
 import re
 
+LIME = bytes((200, 249, 50))
+
 
 def classify(case: str, serial: bytes, selected: bool, alive: bool) -> str:
-    if case not in ('missing', 'present', 'noserial'):
+    if case not in ('missing', 'present', 'noserial', 'splash'):
         raise ValueError('unsupported boot case')
     lines = serial.replace(b'\r\n', b'\n').splitlines()
     positive = case != 'missing'
@@ -54,7 +56,7 @@ def classify(case: str, serial: bytes, selected: bool, alive: bool) -> str:
 
 def console_lines(case, data):
     # Without COM1, init reports through the kernel log, which adds a timestamp.
-    return re.sub(rb'(?m)^\[\s*\d+\.\d+\] (?=ASTITVA_)', b'', data) if case == 'noserial' else data
+    return re.sub(rb'(?m)^\[\s*\d+\.\d+\] (?=ASTITVA_)', b'', data) if case in ('noserial', 'splash') else data
 
 
 def screen_has_text(ppm):
@@ -62,6 +64,12 @@ def screen_has_text(ppm):
     # The threshold is above the boot menu, so a leftover menu does not count.
     parts = ppm.split(b'\n', 3)
     return len(parts) == 4 and parts[0] == b'P6' and len(parts[3]) - parts[3].count(0) > 50000
+
+
+def screen_has_brand(ppm):
+    # Count pixels in the exact lime of the logo, which scaling leaves unchanged inside the leaf.
+    parts = ppm.split(b'\n', 3)
+    return len(parts) == 4 and parts[0] == b'P6' and parts[3].count(LIME) > 2000
 
 
 def pair_matches(negative, positive):
@@ -124,10 +132,11 @@ def replay(image, run, cache, case, control=None):
                 raise ValueError('Pair mismatch: ' + key)
         for directory, meta in ((control, other), (image, manifest)):
             if (digest(directory / 'initramfs.cpio') != meta['initramfs_sha256'] or
-                    digest(directory / 'astitva-x64-a.efi') != meta['uki_sha256']):
+                    any(digest(directory / f'{name}.efi') != want for name, want in meta['uki_sha256'].items())):
                 raise ValueError('Stale UKI or initramfs')
-        if digest(control / 'os-release') != digest(image / 'os-release'):
-            raise ValueError('OS identity mismatch')
+        for name in manifest['uki_sha256']:
+            if digest(control / f'{name}.os-release') != digest(image / f'{name}.os-release'):
+                raise ValueError('OS identity mismatch')
         negative = entries((control / 'initramfs.cpio').read_bytes())
         positive = entries((image / 'initramfs.cpio').read_bytes())
         if not pair_matches(negative, positive) or positive['init'][0] != [0o100755, 0, 0]:
@@ -155,7 +164,7 @@ def replay(image, run, cache, case, control=None):
             '-drive', f'if=none,id=stick,format=raw,snapshot=on,file={disk}',
             '-device', 'usb-storage,bus=xhci.0,drive=stick,bootindex=1',
             '-qmp', 'unix:qmp.sock,server=on,wait=off']
-    if case == 'noserial':
+    if case in ('noserial', 'splash'):
         # Leave COM1 absent but selected, and copy the kernel log to COM2 for the test.
         # Linux has one ttyS console, held by ttyS0, so COM2 needs an early console.
         args += ['-serial', 'none', '-chardev', 'file,id=log,path=serial.log',
@@ -208,7 +217,10 @@ def replay(image, run, cache, case, control=None):
                 if selected:
                     qmp('query-status')
                     events.clear()
-                    qmp('send-key', keys=[{'type': 'qcode', 'data': 'ret'}])
+                    # The boot screen is the first menu entry, kernel messages the second.
+                    for key in ['ret'] if case == 'splash' else ['down', 'ret']:
+                        qmp('send-key', keys=[{'type': 'qcode', 'data': key}])
+                        time.sleep(.5)
                     start = time.monotonic()
                     timeline = {}
                     alive = False
@@ -232,14 +244,14 @@ def replay(image, run, cache, case, control=None):
                     visible = False
                     if vm.poll() is None:
                         qmp('screendump', filename='screen.ppm')
-                        visible = screen_has_text((run / 'screen.ppm').read_bytes())
+                        visible = (screen_has_brand if case == 'splash' else screen_has_text)((run / 'screen.ppm').read_bytes())
                     if status == 'PASS' and not visible:
                         status = 'FAIL'
                     if 'RESET' in events or 'SHUTDOWN' in events:
                         status = 'FAIL'
                     success = 'Expected missing-init panic' if case == 'missing' else 'PID 1 markers and 10s QMP liveness'
                     result.update(status=status, marker_count=data.splitlines().count(b'ASTITVA_INIT'),
-                                  elapsed_seconds=timeline, qmp_events=events, running=alive, screen_text=visible,
+                                  elapsed_seconds=timeline, qmp_events=events, running=alive, screen_ok=visible,
                                   reason={'PASS':success, 'FAIL':'Unexpected serial, screen or VM state',
                                           'UNVERIFIED':'Insufficient kernel evidence'}[status])
         except (OSError, ValueError) as exc:
@@ -261,7 +273,7 @@ if __name__ == '__main__':
     import os
     import sys
     from pathlib import Path
-    if len(sys.argv) not in (4, 5) or sys.argv[3] not in ('missing', 'present', 'noserial') or not os.getenv('INPUTS'):
+    if len(sys.argv) not in (4, 5) or sys.argv[3] not in ('missing', 'present', 'noserial', 'splash') or not os.getenv('INPUTS'):
         sys.exit(2)
     try:
         sys.exit(replay(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).absolute(),
