@@ -1,24 +1,16 @@
 # x86-64 UEFI and Rust PID 1
 
-The `missing` image deliberately omits `/init`. The `present` image adds only a minimal static Rust PID 1. Kernel messages go to the screen and COM1. Init writes its markers to COM1. If COM1 is absent, writes to `/dev/console` fail and init uses the kernel log, which reaches the screen. Neither unsigned test image is an installer or a usable operating system. Only run with an unprivileged account and disposable output directories, not physical disks. Use Ubuntu 24.04 amd64 with the packages and hashes in `inputs.lock`, plus Buildroot host prerequisites. The inputs directory must be trusted and outside the checkout. Do not put archives, generated firmware variables or build outputs in Git.
+The `missing` image deliberately omits `/init`. The `present` image adds only a minimal static Rust PID 1. Kernel messages go to the screen and COM1. Init writes its markers to COM1. If COM1 is absent, writes to `/dev/console` fail and init uses the kernel log, which reaches the screen. Neither unsigned test image is an installer or a usable operating system. Only run with an unprivileged account and disposable output directories, not physical disks. Use Ubuntu 24.04 amd64 with the packages and hashes in `inputs.lock`, plus the host C compiler. The inputs directory must be trusted and outside the checkout. Do not put archives, generated firmware variables or build outputs in Git.
 
 ## Permanent cache
 
-Keep the layout specified by `inputs.lock` under `$INPUTS`. The Buildroot .sign file is a signed checksum message, not a signature directly over the compressed tar. Verify the published signer independently, the message with gpgv and the archive against its signed SHA-256. Store the exported public keyring at `buildroot/2025.02.21/release.gpg`. The four Ubuntu packages are cached from signed APT metadata and extracted locally without installing systemd. Keep the stock OVMF code and variable template read-only.
+Keep the layout specified by `inputs.lock` under `$INPUTS`. The Linux archive is the one verified for the kernel build. The four Ubuntu packages are cached from signed APT metadata and extracted locally without installing systemd. Keep the stock OVMF code and variable template read-only.
 
-For **explicit online acquisition only**, from a clean verified Buildroot 2025.02.21 source tree at `$BR`, with `$WORK` a fresh absolute path and `$SYSTEM` the absolute path to this directory:
-
-```bash
-export BR2_DL_DIR="$INPUTS/buildroot/2025.02.21/dl"
-make -C "$BR" O="$WORK" BR2_DEFCONFIG="$SYSTEM/buildroot/x86_64_defconfig" defconfig
-make -C "$BR" O="$WORK" source
-```
-
-Buildroot checks dependency archive hashes and reuses cached downloads. The image build uses only a local file mirror and cache. Preserve the `dl` tree between runs. Changing versions requires a reviewed lock update. Runs still need the matching host build tools; this is not a self-contained compiler distribution.
+Changing versions requires a reviewed lock update. Runs still need the matching host build tools; this is not a self-contained compiler distribution.
 
 ## Offline build and manual replay
 
-From the project root set `INPUTS` (exported absolute cache root), `KERNEL` (verified boot-profile artifacts) and `OUT` (empty private directory). Choose simple paths without spaces or commas. The build deliberately disables Buildroot's auto-generated init. A missing console or any shell/init fallback invalidates the control.
+From the project root set `INPUTS` (exported absolute cache root), `KERNEL` (verified boot-profile artifacts) and `OUT` (empty private directory). Choose simple paths without spaces or commas. The initramfs is packed by `gen_init_cpio` from the pinned Linux source and holds only `/dev`, `/dev/console`, `/dev/kmsg` and, for `present`, `/init`. The `missing` archive must match the digest in `image.sh`. A missing console or any shell/init fallback invalidates the control.
 
 ```bash
 export INPUTS
@@ -26,8 +18,6 @@ python3 -I system/tests/boot_test.py
 bash system/image.sh "$INPUTS" "$KERNEL" "$OUT/negative" missing
 python3 -I system/tests/boot.py "$OUT/negative" "$OUT/replay" missing
 ```
-
-For a negative-only packaging rerun, set `K03_CPIO` to a previously built `rootfs.cpio` matching the reference digest in `image.sh`. Leave it unset for a fresh Buildroot build.
 
 Within 90 seconds inspect `menu.ppm` in a second terminal. Only after seeing the highlighted **AstitvaOS K03-K04** entry in systemd-boot, confirm the reviewed frame. Save a copy before inspecting it; the runner refreshes the screenshot. From the replay directory:
 
@@ -46,7 +36,6 @@ For Rust 1.100.1, use the `rust.components` URLs and paths in `inputs.lock` unde
 Build a fresh negative control as above, then run:
 
 ```bash
-unset K03_CPIO
 bash system/image.sh "$INPUTS" "$KERNEL" "$OUT/positive" present
 python3 -I system/tests/boot.py "$OUT/positive" "$OUT/run-positive" present "$OUT/negative"
 python3 -I system/tests/boot.py "$OUT/positive" "$OUT/run-noserial" noserial "$OUT/negative"

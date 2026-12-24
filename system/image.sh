@@ -5,14 +5,12 @@ umask 077
 export PATH=/usr/sbin:/usr/bin:/bin LC_ALL=C TZ=UTC
 [[ $# == 4 && ( $4 == missing || $4 == present ) && $EUID != 0 ]] || exit 2
 mode=$4
-[[ $mode == missing || -z ${K03_CPIO:-} ]] || exit 2
 sys=$(realpath "$(dirname "$0")")
 cache=$(realpath -e "$1")
 k=$(realpath -e "$2")
 out=$(realpath -m "$3")
 [[ $out =~ ^/[a-zA-Z0-9_./+-]+$ && ! -e $3 && ! -L $3 && $out != "$cache"/* ]] || exit 2
-br=$cache/buildroot/2025.02.21
-file=buildroot-2025.02.21.tar.xz
+linux=linux-6.18.71
 python3 -I - "$sys/inputs.lock" "$cache" "$k" "$mode" <<'PY'
 import hashlib,json,shutil,subprocess,sys
 from pathlib import Path
@@ -32,53 +30,40 @@ for tool in lock['tools']:
         sys.exit('Package mismatch: '+tool['package'])
 for name,digest in lock['kernel'].items(): check(Path(sys.argv[3])/name,digest)
 PY
-gpgv --keyring "$br/release.gpg" --status-fd 1 "$br/signature/$file.sign" |
-    grep -F 'VALIDSIG 18C7DF2819C1733D822D599EA500D6EE9CB0E540 '
 mkdir "$out"
-if [[ -n ${K03_CPIO:-} ]]; then
-    [[ -f $K03_CPIO && ! -L $K03_CPIO ]] || exit 2
-    cp -- "$K03_CPIO" "$out/initramfs.cpio"
-    (cd "$out"; echo '397ce39434ba750fce995a532fcf15cc99b0929c6dab9b9578e3642cd53513fc  initramfs.cpio' | sha256sum -c -)
-else
-    mkdir "$out/br" "$out/work" "$out/work/overlay"
-    env -i PATH="$PATH" tar -xJf "$br/archive/$file" -C "$out/br" --strip-components=1 --no-same-owner
-    printf '%s\n' '/dev/console c 600 0 0 5 1 - - -' '/dev/kmsg c 600 0 0 1 11 - - -' > "$out/work/console.txt"
-    if [[ $mode == present ]]; then
-        # Unpack official components locally; no installer or global toolchain changes.
-        rust=$cache/rust/1.100.1
-        for part in rustc x86_64-unknown-linux-gnu x86_64-unknown-linux-musl; do
-            mkdir "$out/$part"
-            archive=rust-std-1.100.1-$part
-            component=rust-std-$part
-            if [[ $part == rustc ]]; then
-                archive=rustc-1.100.1-x86_64-unknown-linux-gnu
-                component=rustc
-            fi
-            env -i PATH="$PATH" tar -xJf "$rust/$part/$archive.tar.xz" -C "$out/$part" \
-                --strip-components=2 --no-same-owner "$archive/$component"
-        done
-        for target in x86_64-unknown-linux-{gnu,musl}; do
-            cp -a "$out/$target/lib/rustlib/$target/." "$out/rustc/lib/rustlib/$target/"
-        done
-        "$out/rustc/bin/rustc" --version | grep -F 'rustc 1.100.1 '
-        env -i PATH="$PATH" LC_ALL=C "$out/rustc/bin/rustc" --edition=2024 \
-            --target x86_64-unknown-linux-musl -C panic=abort -C opt-level=s \
-            "$sys/init/main.rs" -o "$out/init"
-        readelf -hW "$out/init" | grep -F 'Advanced Micro Devices X86-64'
-        readelf -lWd "$out/init" > "$out/elf.txt"
-        if grep -Eq 'INTERP|NEEDED' "$out/elf.txt"; then exit 1; fi
-        install -m 0755 "$out/init" "$out/work/overlay/init"
-    fi
-    # Static device creation otherwise adds /init -> sbin/init automatically.
-    brmake() {
-        env -i PATH="$PATH" LC_ALL=C TZ=UTC HOME="$out" SOURCE_DATE_EPOCH=1704067200 \
-            make -C "$out/br" O="$out/work" BR2_DL_DIR="$br/dl" BR2_PRIMARY_SITE_ONLY=y \
-            BR2_PRIMARY_SITE="file://$br/dl" ROOTFS_CPIO_ADD_INIT= BR2_JLEVEL=4 "$@"
-    }
-    brmake BR2_DEFCONFIG="$sys/buildroot/x86_64_defconfig" defconfig > "$out/build.log" 2>&1
-    brmake source >> "$out/build.log" 2>&1
-    brmake rootfs-cpio >> "$out/build.log" 2>&1
-    cp "$out/work/images/rootfs.cpio" "$out/initramfs.cpio"
+# Pack with the kernel's own tool, so entries, order and times are all fixed here.
+env -i PATH="$PATH" tar -xJOf "$cache/linux/6.18.71/$linux.tar.xz" "$linux/usr/gen_init_cpio.c" > "$out/gen_init_cpio.c"
+cc -O1 -o "$out/gen_init_cpio" "$out/gen_init_cpio.c"
+printf '%s\n' 'dir /dev 0755 0 0' 'nod /dev/console 0600 0 0 c 5 1' 'nod /dev/kmsg 0600 0 0 c 1 11' > "$out/cpio.txt"
+if [[ $mode == present ]]; then
+    # Unpack official components locally; no installer or global toolchain changes.
+    rust=$cache/rust/1.100.1
+    for part in rustc x86_64-unknown-linux-gnu x86_64-unknown-linux-musl; do
+        mkdir "$out/$part"
+        archive=rust-std-1.100.1-$part
+        component=rust-std-$part
+        if [[ $part == rustc ]]; then
+            archive=rustc-1.100.1-x86_64-unknown-linux-gnu
+            component=rustc
+        fi
+        env -i PATH="$PATH" tar -xJf "$rust/$part/$archive.tar.xz" -C "$out/$part" \
+            --strip-components=2 --no-same-owner "$archive/$component"
+    done
+    for target in x86_64-unknown-linux-{gnu,musl}; do
+        cp -a "$out/$target/lib/rustlib/$target/." "$out/rustc/lib/rustlib/$target/"
+    done
+    "$out/rustc/bin/rustc" --version | grep -F 'rustc 1.100.1 '
+    env -i PATH="$PATH" LC_ALL=C "$out/rustc/bin/rustc" --edition=2024 \
+        --target x86_64-unknown-linux-musl -C panic=abort -C opt-level=s \
+        "$sys/init/main.rs" -o "$out/init"
+    readelf -hW "$out/init" | grep -F 'Advanced Micro Devices X86-64'
+    readelf -lWd "$out/init" > "$out/elf.txt"
+    if grep -Eq 'INTERP|NEEDED' "$out/elf.txt"; then exit 1; fi
+    printf 'file /init %s 0755 0 0\n' "$out/init" >> "$out/cpio.txt"
+fi
+"$out/gen_init_cpio" -t 1704067200 -o "$out/initramfs.cpio" "$out/cpio.txt"
+if [[ $mode == missing ]]; then
+    echo '0e3ebd0f456e795a4f3e63d38a750e72f2034ac166452dc5f0fcffbcf36f44fc  '"$out/initramfs.cpio" | sha256sum -c -
 fi
 python3 -I - "$out/initramfs.cpio" "$mode" <<'PY'
 import stat,sys
