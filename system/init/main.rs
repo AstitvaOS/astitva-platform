@@ -1,5 +1,7 @@
+mod screen;
+
 use std::{
-    fs,
+    env, fs,
     io::{self, Write},
     process, thread,
     time::Duration,
@@ -19,6 +21,12 @@ fn main() {
     }
 
     say("ASTITVA_INIT");
+    // Linux passes command line settings it does not know to init's environment.
+    if env::var_os("ASTITVA_SPLASH").is_some() {
+        if let Err(error) = screen::show() {
+            say(&format!("Boot screen unavailable: {error}"));
+        }
+    }
     thread::sleep(Duration::from_secs(5));
     say("ASTITVA_ALIVE");
 
