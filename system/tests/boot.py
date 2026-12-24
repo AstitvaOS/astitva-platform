@@ -28,7 +28,7 @@ def classify(case: str, serial: bytes, selected: bool, alive: bool) -> str:
             line = re.sub(rb'^.*\x1b\[2J\x1b\[0?1;0?1H(?=\[\s*0\.0+\] Linux version )', b'', line)
         line = re.sub(rb'^\[\s*\d+\.\d+\]\s*', b'', line)
         if line.startswith(b'Linux version '):
-            if started or not re.match(rb'Linux version 6\.18\.70(?:\s|$)', line):
+            if started or not re.match(rb'Linux version 6\.18\.71(?:\s|$)', line):
                 return 'FAIL'
             started = True
         if b'Initramfs unpacking failed' in line:
@@ -98,7 +98,7 @@ def replay(image, run, cache, case, control=None):
     manifest = json.loads((image / 'manifest.json').read_text())
     disk = image / 'usb.img'
     if (manifest['case'] != case or manifest['inputs'] != lock or
-            manifest['kernel_release'] != '6.18.70' or digest(disk) != manifest['image_sha256']):
+            manifest['kernel_release'] != '6.18.71' or digest(disk) != manifest['image_sha256']):
         raise ValueError('Stale or incompatible image')
     if case == 'present':
         if control is None:

@@ -37,7 +37,7 @@ cp menu.ppm inspected.ppm
 sha256sum inspected.ppm | cut -d' ' -f1 > confirm-menu
 ```
 
-Only a matching frame triggers Return. QEMU uses TCG, fresh firmware variables, a snapshot disk and no network. Require Linux 6.18.70 startup, initramfs unpacking and `rdinit=/init` failing with `-2` (not found), followed by the missing-init or no-root panic and zero `ASTITVA_INIT` markers within 120 seconds. For `missing`, exit 0 is a successful negative control, not a working userspace. Exit 1 means failure and exit 2 means blocked or unverified. Retain `result.json`, `argv.json`, the menu and serial logs for review.
+Only a matching frame triggers Return. QEMU uses TCG, fresh firmware variables, a snapshot disk and no network. Require Linux 6.18.71 startup, initramfs unpacking and `rdinit=/init` failing with `-2` (not found), followed by the missing-init or no-root panic and zero `ASTITVA_INIT` markers within 120 seconds. For `missing`, exit 0 is a successful negative control, not a working userspace. Exit 1 means failure and exit 2 means blocked or unverified. Retain `result.json`, `argv.json`, the menu and serial logs for review.
 
 ## Positive control: Rust PID 1
 

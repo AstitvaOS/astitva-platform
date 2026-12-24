@@ -11,7 +11,7 @@ dest=$(realpath -m "$2")
 kernel=$(realpath "$(dirname "$0")")
 [[ ! -e $2 && ! -L $2 && $dest =~ ^/[a-zA-Z0-9_./+-]+$ && $dest != "$inputs"/* ]] || exit 2
 pkg-config --exists libelf openssl
-archive=$inputs/linux-6.18.70.tar.xz
+archive=$inputs/linux-6.18.71.tar.xz
 signer=$(python3 -I - "$kernel/inputs.lock" "$archive" <<'PY'
 import hashlib, json, shutil, subprocess, sys
 
