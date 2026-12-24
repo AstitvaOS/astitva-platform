@@ -1,6 +1,6 @@
 # astitva-platform
 
-Linux configuration, Buildroot and Rust system services for [AstitvaOS](https://github.com/AstitvaOS), an offline knowledge system designed to work without internet access or AI.
+Linux configuration, boot images and Rust system services for [AstitvaOS](https://github.com/AstitvaOS), an offline knowledge system designed to work without internet access or AI.
 
 This repository is at the setup stage. No software release is available yet.
 
