@@ -39,4 +39,4 @@ bash kernel/tests/repro.sh "$INPUTS" /absolute/path/to/new-boot-output boot
 python3 -I kernel/tests/config.py /absolute/path/to/new-boot-output/a/config
 ```
 
-The checks cover EFI stub support, serial console, USB storage including UAS, GPT, FAT/exFAT, input and early userspace prerequisites. They do not prove firmware boot, storage mounting or hardware compatibility. No bootloader or `/init` is included here.
+The checks cover EFI stub support, serial console, USB storage including UAS, GPT, FAT/exFAT, input, a text console on the firmware display and early userspace prerequisites. They do not prove firmware boot, storage mounting or hardware compatibility. No bootloader or `/init` is included here.

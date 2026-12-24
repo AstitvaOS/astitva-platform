@@ -3,10 +3,10 @@ import re
 
 
 def classify(case: str, serial: bytes, selected: bool, alive: bool) -> str:
-    if case not in ('missing', 'present'):
+    if case not in ('missing', 'present', 'noserial'):
         raise ValueError('unsupported boot case')
     lines = serial.replace(b'\r\n', b'\n').splitlines()
-    positive = case == 'present'
+    positive = case != 'missing'
     if (positive and not alive) or (not positive and (b'ASTITVA_INIT' in lines or b'ASTITVA_ALIVE' in lines)):
         return 'FAIL'
     if not selected or not lines:
@@ -50,6 +50,18 @@ def classify(case: str, serial: bytes, selected: bool, alive: bool) -> str:
     if positive:
         return 'PASS' if len(markers) == 2 else 'UNVERIFIED'
     return 'PASS' if expected else 'UNVERIFIED'
+
+
+def console_lines(case, data):
+    # Without COM1, init reports through the kernel log, which adds a timestamp.
+    return re.sub(rb'(?m)^\[\s*\d+\.\d+\] (?=ASTITVA_)', b'', data) if case == 'noserial' else data
+
+
+def screen_has_text(ppm):
+    # QEMU writes binary PPM: magic, size, depth, then RGB bytes.
+    # The threshold is above the boot menu, so a leftover menu does not count.
+    parts = ppm.split(b'\n', 3)
+    return len(parts) == 4 and parts[0] == b'P6' and len(parts[3]) - parts[3].count(0) > 50000
 
 
 def pair_matches(negative, positive):
@@ -97,10 +109,11 @@ def replay(image, run, cache, case, control=None):
     lock = json.loads((Path(__file__).resolve().parents[1] / 'inputs.lock').read_text())
     manifest = json.loads((image / 'manifest.json').read_text())
     disk = image / 'usb.img'
-    if (manifest['case'] != case or manifest['inputs'] != lock or
+    kind = 'missing' if case == 'missing' else 'present'
+    if (manifest['case'] != kind or manifest['inputs'] != lock or
             manifest['kernel_release'] != '6.18.71' or digest(disk) != manifest['image_sha256']):
         raise ValueError('Stale or incompatible image')
-    if case == 'present':
+    if kind == 'present':
         if control is None:
             raise ValueError('Provide the matching negative image directory')
         other = json.loads((control / 'manifest.json').read_text())
@@ -141,14 +154,22 @@ def replay(image, run, cache, case, control=None):
             '-drive', 'if=pflash,format=raw,file=vars.fd', '-device', 'qemu-xhci,id=xhci',
             '-drive', f'if=none,id=stick,format=raw,snapshot=on,file={disk}',
             '-device', 'usb-storage,bus=xhci.0,drive=stick,bootindex=1',
-            '-serial', 'file:serial.log', '-qmp', 'unix:qmp.sock,server=on,wait=off']
+            '-qmp', 'unix:qmp.sock,server=on,wait=off']
+    if case == 'noserial':
+        # Leave COM1 absent but selected, and copy the kernel log to COM2 for the test.
+        # Linux has one ttyS console, held by ttyS0, so COM2 needs an early console.
+        args += ['-serial', 'none', '-chardev', 'file,id=log,path=serial.log',
+                 '-device', 'isa-serial,chardev=log,iobase=0x2f8,irq=3', '-smbios',
+                 'type=11,value=io.systemd.stub.kernel-cmdline-extra=earlycon=uart8250,,io,,0x2f8,,115200n8 keep_bootcon']
+    else:
+        args += ['-serial', 'file:serial.log']
     (run / 'argv.json').write_text(json.dumps(args, indent=2))
     serial = run / 'serial.log'
     selected = False
     result = dict(case=case, image_sha256=manifest['image_sha256'],
                   kernel_release=manifest['kernel_release'], status='UNVERIFIED',
                   reason='Menu not confirmed', marker_count=0,
-                  evidence=['argv.json', 'qemu.log', 'serial.log', 'menu.ppm'])
+                  evidence=['argv.json', 'qemu.log', 'serial.log', 'menu.ppm', 'screen.ppm'])
     with (run / 'qemu.log').open('wb') as log, socket.socket(socket.AF_UNIX) as sock:
         vm = subprocess.Popen(args, cwd=run, stdout=log, stderr=subprocess.STDOUT)
         try:
@@ -192,7 +213,7 @@ def replay(image, run, cache, case, control=None):
                     timeline = {}
                     alive = False
                     while vm.poll() is None and time.monotonic() - start < 120:
-                        data = serial.read_bytes()
+                        data = console_lines(case, serial.read_bytes())
                         elapsed = time.monotonic() - start
                         for token in ('ASTITVA_INIT', 'ASTITVA_ALIVE'):
                             if token.encode() in data.splitlines():
@@ -200,20 +221,26 @@ def replay(image, run, cache, case, control=None):
                         if b'Kernel panic - not syncing:' in data:
                             time.sleep(1)
                             break
-                        if case == 'present' and elapsed - timeline.get('ASTITVA_INIT', elapsed) >= 10:
+                        if kind == 'present' and elapsed - timeline.get('ASTITVA_INIT', elapsed) >= 10:
                             state = qmp('query-status')
                             timeline['observed_until'] = time.monotonic() - start
                             alive = state['running'] and vm.poll() is None
                             break
                         time.sleep(.1)
-                    data = serial.read_bytes()
+                    data = console_lines(case, serial.read_bytes())
                     status = classify(case, data, True, alive)
+                    visible = False
+                    if vm.poll() is None:
+                        qmp('screendump', filename='screen.ppm')
+                        visible = screen_has_text((run / 'screen.ppm').read_bytes())
+                    if status == 'PASS' and not visible:
+                        status = 'FAIL'
                     if 'RESET' in events or 'SHUTDOWN' in events:
                         status = 'FAIL'
                     success = 'Expected missing-init panic' if case == 'missing' else 'PID 1 markers and 10s QMP liveness'
                     result.update(status=status, marker_count=data.splitlines().count(b'ASTITVA_INIT'),
-                                  elapsed_seconds=timeline, qmp_events=events, running=alive,
-                                  reason={'PASS':success, 'FAIL':'Unexpected serial or VM state',
+                                  elapsed_seconds=timeline, qmp_events=events, running=alive, screen_text=visible,
+                                  reason={'PASS':success, 'FAIL':'Unexpected serial, screen or VM state',
                                           'UNVERIFIED':'Insufficient kernel evidence'}[status])
         except (OSError, ValueError) as exc:
             result['reason'] = str(exc)
@@ -234,7 +261,7 @@ if __name__ == '__main__':
     import os
     import sys
     from pathlib import Path
-    if len(sys.argv) not in (4, 5) or sys.argv[3] not in ('missing', 'present') or not os.getenv('INPUTS'):
+    if len(sys.argv) not in (4, 5) or sys.argv[3] not in ('missing', 'present', 'noserial') or not os.getenv('INPUTS'):
         sys.exit(2)
     try:
         sys.exit(replay(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).absolute(),

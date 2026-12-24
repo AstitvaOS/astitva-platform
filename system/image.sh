@@ -38,11 +38,11 @@ mkdir "$out"
 if [[ -n ${K03_CPIO:-} ]]; then
     [[ -f $K03_CPIO && ! -L $K03_CPIO ]] || exit 2
     cp -- "$K03_CPIO" "$out/initramfs.cpio"
-    (cd "$out"; echo '4c22ee0b37d082a5f1a5dfe9c507add51bf5886419e25ef927d317cfa8f895e7  initramfs.cpio' | sha256sum -c -)
+    (cd "$out"; echo '397ce39434ba750fce995a532fcf15cc99b0929c6dab9b9578e3642cd53513fc  initramfs.cpio' | sha256sum -c -)
 else
     mkdir "$out/br" "$out/work" "$out/work/overlay"
     env -i PATH="$PATH" tar -xJf "$br/archive/$file" -C "$out/br" --strip-components=1 --no-same-owner
-    printf '%s\n' '/dev/console c 600 0 0 5 1 - - -' > "$out/work/console.txt"
+    printf '%s\n' '/dev/console c 600 0 0 5 1 - - -' '/dev/kmsg c 600 0 0 1 11 - - -' > "$out/work/console.txt"
     if [[ $mode == present ]]; then
         # Unpack official components locally; no installer or global toolchain changes.
         rust=$cache/rust/1.100.1
@@ -83,7 +83,7 @@ fi
 python3 -I - "$out/initramfs.cpio" "$mode" <<'PY'
 import stat,sys
 from pathlib import Path
-b=Path(sys.argv[1]).read_bytes(); pos=0; console=False; init=False
+b=Path(sys.argv[1]).read_bytes(); pos=0; console=False; kmsg=False; init=False
 while True:
     if b[pos:pos+6]!=b'070701': sys.exit('Invalid newc header')
     h=[int(b[pos+i:pos+i+8],16) for i in range(6,110,8)]
@@ -99,8 +99,9 @@ while True:
         init=True
     if name in (b'sbin/init',b'bin/init',b'etc/init',b'bin/sh'): sys.exit('Unexpected init or shell')
     if name==b'dev/console': console=h[1]==stat.S_IFCHR|0o600 and h[2:4]==[0,0] and h[9:11]==[5,1]
+    if name==b'dev/kmsg': kmsg=h[1]==stat.S_IFCHR|0o600 and h[2:4]==[0,0] and h[9:11]==[1,11]
 if init != (sys.argv[2]=='present'): sys.exit('Missing /init')
-if not console or any(b[pos:]): sys.exit('Bad console or extra payload')
+if not console or not kmsg or any(b[pos:]): sys.exit('Bad console, kmsg or extra payload')
 PY
 while read -r name deb; do
     mkdir "$out/$name"
@@ -117,7 +118,7 @@ efi=$out/systemd-boot-efi/usr/lib/systemd/boot/efi
 loader=$efi/systemd-bootx64.efi
 uki=$out/astitva-x64-a.efi
 printf 'ID=astitva\nPRETTY_NAME="AstitvaOS K03-K04"\n' > "$out/os-release"
-printf '%s' 'console=ttyS0,115200n8 rdinit=/init init=/init' > "$out/cmdline"
+printf '%s' 'console=tty0 console=ttyS0,115200n8 rdinit=/init init=/init' > "$out/cmdline"
 env -i PATH="$PATH" HOME="$out" python3 -I - "$out/python3-pefile/usr/lib/python3/dist-packages" \
     "$out/systemd-ukify/usr/bin/ukify" build --config=/dev/null --stub="$efi/linuxx64.efi.stub" \
     --linux="$k/bzImage" --initrd="$out/initramfs.cpio" --os-release="@$out/os-release" \
