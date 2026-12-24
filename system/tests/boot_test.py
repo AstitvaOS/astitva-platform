@@ -50,3 +50,21 @@ assert not boot['pair_matches']({'dev/console': 1}, {'dev/console': 3, 'init': 2
 assert not boot['pair_matches']({}, {'init': 2, 'bin/sh': 3})
 assert not boot['pair_matches']({}, {})
 print('PASS: 4 archive comparison controls')
+
+def frame(lit):
+    return b'P6\n1280 800\n255\n' + b'\xaa' * lit + bytes(1280 * 800 * 3 - lit)
+
+
+assert boot['screen_has_text'](frame(60000))
+assert not boot['screen_has_text'](frame(0))
+assert not boot['screen_has_text'](frame(8 * 16 * 3))  # A lone cursor is not output.
+assert not boot['screen_has_text'](frame(20000))  # Boot menu left behind.
+assert not boot['screen_has_text'](b'')
+print('PASS: 5 screen output controls')
+
+logged = start + b'[    1.4] ASTITVA_INIT\r\n[    6.4] ASTITVA_ALIVE\r\n'
+assert classify('noserial', boot['console_lines']('noserial', logged), True, True) == 'PASS'
+assert classify('present', boot['console_lines']('present', logged), True, True) != 'PASS'
+died = start + b'[    1.5] Kernel panic - not syncing: Attempted to kill init! exitcode=0x0000000b\r\n'
+assert classify('noserial', boot['console_lines']('noserial', died), True, True) == 'FAIL'
+print('PASS: 3 missing serial port controls')
